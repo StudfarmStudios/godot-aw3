@@ -55,6 +55,25 @@ Dictionary PhysicsDirectSpaceState3D::_intersect_ray(RequiredParam<PhysicsRayQue
 	return d;
 }
 
+bool PhysicsDirectSpaceState3D::_intersect_ray_any(RequiredParam<PhysicsRayQueryParameters3D> p_ray_query) {
+	EXTRACT_PARAM_OR_FAIL_V(ray_query, p_ray_query, false);
+
+	PS3DT::RayResult result;
+	return intersect_ray(ray_query->get_parameters(), result);
+}
+
+Vector4 PhysicsDirectSpaceState3D::_intersect_ray_normal_distance(RequiredParam<PhysicsRayQueryParameters3D> p_ray_query) {
+	EXTRACT_PARAM_OR_FAIL_V(ray_query, p_ray_query, Vector4(0, 0, 0, -1));
+
+	const PS3DT::RayParameters &parameters = ray_query->get_parameters();
+	PS3DT::RayResult result;
+	if (!intersect_ray(parameters, result)) {
+		return Vector4(0, 0, 0, -1);
+	}
+
+	return Vector4(result.normal.x, result.normal.y, result.normal.z, parameters.from.distance_to(result.position));
+}
+
 TypedArray<Dictionary> PhysicsDirectSpaceState3D::_intersect_point(RequiredParam<PhysicsPointQueryParameters3D> p_point_query, int p_max_results) {
 	EXTRACT_PARAM_OR_FAIL_V(point_query, p_point_query, TypedArray<Dictionary>());
 
@@ -98,6 +117,13 @@ TypedArray<Dictionary> PhysicsDirectSpaceState3D::_intersect_shape(RequiredParam
 	}
 
 	return ret;
+}
+
+bool PhysicsDirectSpaceState3D::_intersect_shape_any(RequiredParam<PhysicsShapeQueryParameters3D> p_shape_query) {
+	EXTRACT_PARAM_OR_FAIL_V(shape_query, p_shape_query, false);
+
+	PS3DT::ShapeResult result;
+	return intersect_shape(shape_query->get_parameters(), &result, 1) > 0;
 }
 
 Vector<real_t> PhysicsDirectSpaceState3D::_cast_motion(RequiredParam<PhysicsShapeQueryParameters3D> p_shape_query) {
@@ -208,8 +234,11 @@ PhysicsDirectSpaceState3D::PhysicsDirectSpaceState3D() {
 
 void PhysicsDirectSpaceState3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("intersect_ray", "parameters"), &PhysicsDirectSpaceState3D::_intersect_ray);
+	ClassDB::bind_method(D_METHOD("intersect_ray_any", "parameters"), &PhysicsDirectSpaceState3D::_intersect_ray_any);
+	ClassDB::bind_method(D_METHOD("intersect_ray_normal_distance", "parameters"), &PhysicsDirectSpaceState3D::_intersect_ray_normal_distance);
 	ClassDB::bind_method(D_METHOD("intersect_point", "parameters", "max_results"), &PhysicsDirectSpaceState3D::_intersect_point, DEFVAL(32));
 	ClassDB::bind_method(D_METHOD("intersect_shape", "parameters", "max_results"), &PhysicsDirectSpaceState3D::_intersect_shape, DEFVAL(32));
+	ClassDB::bind_method(D_METHOD("intersect_shape_any", "parameters"), &PhysicsDirectSpaceState3D::_intersect_shape_any);
 	ClassDB::bind_method(D_METHOD("cast_motion", "parameters"), &PhysicsDirectSpaceState3D::_cast_motion);
 	ClassDB::bind_method(D_METHOD("collide_shape", "parameters", "max_results"), &PhysicsDirectSpaceState3D::_collide_shape, DEFVAL(32));
 	ClassDB::bind_method(D_METHOD("get_rest_info", "parameters"), &PhysicsDirectSpaceState3D::_get_rest_info);
