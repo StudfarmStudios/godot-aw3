@@ -86,6 +86,8 @@ private:
 	String download_to_file;
 	bool keep_partial_download = false;
 	bool append_to_download_file = false;
+	int64_t download_file_size_hint = -1;
+	bool download_file_reserve_attempted = false;
 
 	Ref<StreamPeerGZIP> decompressor;
 	Ref<FileAccess> file;
@@ -145,6 +147,8 @@ public:
 
 	void set_download_file(const String &p_file);
 	String get_download_file() const;
+	void set_download_file_size_hint(int64_t p_bytes);
+	int64_t get_download_file_size_hint() const;
 
 	void set_keep_partial_download(bool p_keep);
 	bool is_keeping_partial_download() const;
