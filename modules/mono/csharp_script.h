@@ -374,6 +374,15 @@ class CSharpInstance : public ScriptInstance {
 	bool unsafe_referenced = false;
 	bool predelete_notified = false;
 	bool destructing_script_instance = false;
+	enum NotificationOverrideState : uint8_t {
+		NOTIFICATION_OVERRIDE_UNKNOWN,
+		NOTIFICATION_OVERRIDE_PRESENT,
+		NOTIFICATION_OVERRIDE_ABSENT,
+	};
+	// Fail closed: dispatch normally until the call bridge explicitly reports
+	// that `_notification` is absent. Bridge failures leave this unknown/present.
+	NotificationOverrideState notification_override_state = NOTIFICATION_OVERRIDE_UNKNOWN;
+	uint64_t notification_cache_generation = 0;
 
 	Ref<CSharpScript> script;
 	MonoGCHandleData gchandle;
@@ -397,7 +406,7 @@ class CSharpInstance : public ScriptInstance {
 
 	Variant _callp(const StringName &p_method, const Variant **p_args, int p_argcount, Callable::CallError &r_error) const;
 
-	void _call_notification(int p_notification, bool p_reversed = false) const;
+	Callable::CallError::Error _call_notification(int p_notification, bool p_reversed = false) const;
 
 public:
 	_FORCE_INLINE_ bool is_destructing_script_instance() { return destructing_script_instance; }
