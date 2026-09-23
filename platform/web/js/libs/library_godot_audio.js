@@ -898,33 +898,78 @@ const _GodotAudioSampleDriver = {
 		GodotAudio.sample_driver.removeStream(GodotRuntime.parseString(p_id));
 	},
 
-	godot_audio_sample_start__proxy: 'sync',
+	// The four sample-control calls (start, stop, update_pitch_scale and
+	// set_volumes_linear) run on the AudioContext, which lives on the browser
+	// main thread. From the application Worker each used to be a synchronous
+	// proxy, and the calling (game) thread slept for the round trip once per
+	// positional sound per frame — 15% of the frame in a bot match. They return
+	// nothing, so they are fire-and-forget now: the Worker-side entry copies
+	// every pointer argument (they all point at the caller's temporaries) into
+	// heap memory the main-thread body owns and frees, and forwards through an
+	// async proxy. Proxied calls stay ordered with each other and with the
+	// remaining synchronous ones, so start/stop/is_active keep their sequence.
+	// Off a pthread the body is called directly with the original pointers,
+	// exactly as before.
+	godot_audio_sample_start__deps: ['godot_audio_sample_start_main', '$GodotRuntime'],
 	godot_audio_sample_start__sig: 'viiiifii',
 	godot_audio_sample_start: function (p_playback, p_stream, p_bus, p_offset, p_pitch_scale, p_volume, p_paused) {
+		if (!ENVIRONMENT_IS_PTHREAD) {
+			_godot_audio_sample_start_main(p_playback, p_stream, p_bus, p_offset, p_pitch_scale, p_volume, p_paused, 0);
+			return;
+		}
+		const volume = GodotRuntime.malloc(8 * 4);
+		HEAPF32.set(HEAPF32.subarray(p_volume >> 2, (p_volume >> 2) + 8), volume >> 2);
+		_godot_audio_sample_start_main(
+			GodotRuntime.allocString(GodotRuntime.parseString(p_playback)),
+			GodotRuntime.allocString(GodotRuntime.parseString(p_stream)),
+			p_bus, p_offset, p_pitch_scale, volume, p_paused, 1);
+	},
+	godot_audio_sample_start_main__proxy: 'async',
+	godot_audio_sample_start_main__sig: 'viiiifiii',
+	godot_audio_sample_start_main: function (p_playback, p_stream, p_bus, p_offset, p_pitch_scale, p_volume, p_paused, p_owned) {
+		// Copied out before any free.
+		const sid = GodotRuntime.parseString(p_stream);
+		const pid = GodotRuntime.parseString(p_playback);
+		const volume = GodotRuntime.heapSlice(HEAPF32, p_volume, 8); // Slice (copy) since it will be stored.
+		if (p_owned) {
+			GodotRuntime.free(p_playback);
+			GodotRuntime.free(p_stream);
+			GodotRuntime.free(p_volume);
+		}
 		if (!GodotAudio.sample_driver) {
 			return;
 		}
-		const sid = GodotRuntime.parseString(p_stream);
 		if (!GodotAudio.sample_driver.getStream(sid)) {
 			return;
 		}
-		const pid = GodotRuntime.parseString(p_playback);
 		GodotAudio.sample_driver.removePlayback(pid);
 		const playback = GodotAudio.sample_driver.createPlayback(pid, sid);
-		const volume = GodotRuntime.heapSlice(HEAPF32, p_volume, 8); // Slice (copy) since it will be stored.
 		playback.setVolumes([p_bus], volume);
 		playback.setPitchScale(p_pitch_scale);
 		playback.start(p_offset);
 		playback.pause(Boolean(p_paused));
 	},
 
-	godot_audio_sample_stop__proxy: 'sync',
+	godot_audio_sample_stop__deps: ['godot_audio_sample_stop_main', '$GodotRuntime'],
 	godot_audio_sample_stop__sig: 'vi',
 	godot_audio_sample_stop: function (p_id) {
+		if (!ENVIRONMENT_IS_PTHREAD) {
+			_godot_audio_sample_stop_main(p_id, 0);
+			return;
+		}
+		_godot_audio_sample_stop_main(GodotRuntime.allocString(GodotRuntime.parseString(p_id)), 1);
+	},
+	godot_audio_sample_stop_main__proxy: 'async',
+	godot_audio_sample_stop_main__sig: 'vii',
+	godot_audio_sample_stop_main: function (p_id, p_owned) {
+		const pid = GodotRuntime.parseString(p_id);
+		if (p_owned) {
+			GodotRuntime.free(p_id);
+		}
 		if (!GodotAudio.sample_driver) {
 			return;
 		}
-		GodotAudio.sample_driver.removePlayback(GodotRuntime.parseString(p_id));
+		GodotAudio.sample_driver.removePlayback(pid);
 	},
 
 	godot_audio_sample_set_pause__proxy: 'sync',
@@ -958,30 +1003,65 @@ const _GodotAudioSampleDriver = {
 		return playback ? playback.getPlaybackPosition() : 0;
 	},
 
-	godot_audio_sample_update_pitch_scale__proxy: 'sync',
-	godot_audio_sample_update_pitch_scale__sig: 'vii',
+	godot_audio_sample_update_pitch_scale__deps: ['godot_audio_sample_update_pitch_scale_main', '$GodotRuntime'],
+	godot_audio_sample_update_pitch_scale__sig: 'vif',
 	godot_audio_sample_update_pitch_scale: function (p_id, p_pitch_scale) {
+		if (!ENVIRONMENT_IS_PTHREAD) {
+			_godot_audio_sample_update_pitch_scale_main(p_id, p_pitch_scale, 0);
+			return;
+		}
+		_godot_audio_sample_update_pitch_scale_main(GodotRuntime.allocString(GodotRuntime.parseString(p_id)), p_pitch_scale, 1);
+	},
+	godot_audio_sample_update_pitch_scale_main__proxy: 'async',
+	godot_audio_sample_update_pitch_scale_main__sig: 'vifi',
+	godot_audio_sample_update_pitch_scale_main: function (p_id, p_pitch_scale, p_owned) {
+		const pid = GodotRuntime.parseString(p_id);
+		if (p_owned) {
+			GodotRuntime.free(p_id);
+		}
 		if (!GodotAudio.sample_driver) {
 			return;
 		}
-		const playback = GodotAudio.sample_driver.getPlayback(GodotRuntime.parseString(p_id));
+		const playback = GodotAudio.sample_driver.getPlayback(pid);
 		if (playback) {
 			playback.setPitchScale(p_pitch_scale);
 		}
 	},
 
-	godot_audio_sample_set_volumes_linear__proxy: 'sync',
+	godot_audio_sample_set_volumes_linear__deps: ['godot_audio_sample_set_volumes_linear_main', '$GodotRuntime'],
 	godot_audio_sample_set_volumes_linear__sig: 'viiiii',
 	godot_audio_sample_set_volumes_linear: function (p_id, p_buses, p_buses_size, p_volume, p_volume_size) {
+		if (!ENVIRONMENT_IS_PTHREAD) {
+			_godot_audio_sample_set_volumes_linear_main(p_id, p_buses, p_buses_size, p_volume, p_volume_size, 0);
+			return;
+		}
+		const buses = GodotRuntime.malloc(p_buses_size * 4);
+		HEAP32.set(HEAP32.subarray(p_buses >> 2, (p_buses >> 2) + p_buses_size), buses >> 2);
+		const volumes = GodotRuntime.malloc(p_volume_size * 4);
+		HEAPF32.set(HEAPF32.subarray(p_volume >> 2, (p_volume >> 2) + p_volume_size), volumes >> 2);
+		_godot_audio_sample_set_volumes_linear_main(
+			GodotRuntime.allocString(GodotRuntime.parseString(p_id)),
+			buses, p_buses_size, volumes, p_volume_size, 1);
+	},
+	godot_audio_sample_set_volumes_linear_main__proxy: 'async',
+	godot_audio_sample_set_volumes_linear_main__sig: 'viiiiii',
+	godot_audio_sample_set_volumes_linear_main: function (p_id, p_buses, p_buses_size, p_volume, p_volume_size, p_owned) {
+		// Copied out before any free.
+		const pid = GodotRuntime.parseString(p_id);
+		const busesIndexes = Array.from(GodotRuntime.heapSub(HEAP32, p_buses, p_buses_size));
+		const volumes = GodotRuntime.heapSlice(HEAPF32, p_volume, p_volume_size); // Slice (copy) since it will be stored.
+		if (p_owned) {
+			GodotRuntime.free(p_id);
+			GodotRuntime.free(p_buses);
+			GodotRuntime.free(p_volume);
+		}
 		if (!GodotAudio.sample_driver) {
 			return;
 		}
-		const playback = GodotAudio.sample_driver.getPlayback(GodotRuntime.parseString(p_id));
+		const playback = GodotAudio.sample_driver.getPlayback(pid);
 		if (!playback) {
 			return;
 		}
-		const busesIndexes = Array.from(GodotRuntime.heapSub(HEAP32, p_buses, p_buses_size));
-		const volumes = GodotRuntime.heapSlice(HEAPF32, p_volume, p_volume_size); // Slice (copy) since it will be stored.
 		playback.setVolumes(busesIndexes, volumes);
 	},
 
