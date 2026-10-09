@@ -28,7 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-/* global _emscripten_is_main_runtime_thread, _godot_audio_sample_start_main, _godot_audio_sample_stop_main, _godot_audio_sample_update_pitch_scale_main, _godot_audio_sample_set_volumes_linear_main */
+/* global _emscripten_is_main_runtime_thread, _godot_audio_sample_start_main, _godot_audio_sample_stop_main, _godot_audio_sample_update_pitch_scale_main, _godot_audio_sample_set_volumes_linear_main, _godot_audio_sample_set_pause_main */
 
 function GodotSampleDriver(audioContext, positionWorkletPath) {
 	/** @type {?AudioContext} */
@@ -900,10 +900,10 @@ const _GodotAudioSampleDriver = {
 		GodotAudio.sample_driver.removeStream(GodotRuntime.parseString(p_id));
 	},
 
-	// The four sample-control calls (start, stop, update_pitch_scale and
-	// set_volumes_linear) run on the AudioContext, which lives on the browser
-	// main thread. From the application Worker each used to be a synchronous
-	// proxy, and the calling (game) thread slept for the round trip once per
+	// The five sample-control calls that return nothing (start, stop, set_pause,
+	// update_pitch_scale and set_volumes_linear) run on the AudioContext, which
+	// lives on the browser main thread. From the application Worker each used
+	// to be a synchronous proxy, and the calling (game) thread slept for the round trip once per
 	// positional sound per frame — 15% of the frame in a bot match. They return
 	// nothing, so they are fire-and-forget now: the Worker-side entry copies
 	// every pointer argument (they all point at the caller's temporaries) into
@@ -974,13 +974,26 @@ const _GodotAudioSampleDriver = {
 		GodotAudio.sample_driver.removePlayback(pid);
 	},
 
-	godot_audio_sample_set_pause__proxy: 'sync',
+	godot_audio_sample_set_pause__deps: ['godot_audio_sample_set_pause_main', '$GodotRuntime', 'emscripten_is_main_runtime_thread'],
 	godot_audio_sample_set_pause__sig: 'vii',
 	godot_audio_sample_set_pause: function (p_id, p_pause) {
+		if (_emscripten_is_main_runtime_thread()) {
+			_godot_audio_sample_set_pause_main(p_id, p_pause, 0);
+			return;
+		}
+		_godot_audio_sample_set_pause_main(GodotRuntime.allocString(GodotRuntime.parseString(p_id)), p_pause, 1);
+	},
+	godot_audio_sample_set_pause_main__proxy: 'async',
+	godot_audio_sample_set_pause_main__sig: 'viii',
+	godot_audio_sample_set_pause_main: function (p_id, p_pause, p_owned) {
+		const pid = GodotRuntime.parseString(p_id);
+		if (p_owned) {
+			GodotRuntime.free(p_id);
+		}
 		if (!GodotAudio.sample_driver) {
 			return;
 		}
-		const playback = GodotAudio.sample_driver.getPlayback(GodotRuntime.parseString(p_id));
+		const playback = GodotAudio.sample_driver.getPlayback(pid);
 		if (playback) {
 			playback.pause(Boolean(p_pause));
 		}
