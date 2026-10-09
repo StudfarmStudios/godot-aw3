@@ -28,6 +28,8 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+/* global _emscripten_is_main_runtime_thread, _godot_audio_sample_start_main, _godot_audio_sample_stop_main, _godot_audio_sample_update_pitch_scale_main, _godot_audio_sample_set_volumes_linear_main */
+
 function GodotSampleDriver(audioContext, positionWorkletPath) {
 	/** @type {?AudioContext} */
 	let ctx = audioContext;
@@ -910,10 +912,10 @@ const _GodotAudioSampleDriver = {
 	// remaining synchronous ones, so start/stop/is_active keep their sequence.
 	// Off a pthread the body is called directly with the original pointers,
 	// exactly as before.
-	godot_audio_sample_start__deps: ['godot_audio_sample_start_main', '$GodotRuntime'],
+	godot_audio_sample_start__deps: ['godot_audio_sample_start_main', '$GodotRuntime', 'emscripten_is_main_runtime_thread'],
 	godot_audio_sample_start__sig: 'viiiifii',
 	godot_audio_sample_start: function (p_playback, p_stream, p_bus, p_offset, p_pitch_scale, p_volume, p_paused) {
-		if (!ENVIRONMENT_IS_PTHREAD) {
+		if (_emscripten_is_main_runtime_thread()) {
 			_godot_audio_sample_start_main(p_playback, p_stream, p_bus, p_offset, p_pitch_scale, p_volume, p_paused, 0);
 			return;
 		}
@@ -950,10 +952,10 @@ const _GodotAudioSampleDriver = {
 		playback.pause(Boolean(p_paused));
 	},
 
-	godot_audio_sample_stop__deps: ['godot_audio_sample_stop_main', '$GodotRuntime'],
+	godot_audio_sample_stop__deps: ['godot_audio_sample_stop_main', '$GodotRuntime', 'emscripten_is_main_runtime_thread'],
 	godot_audio_sample_stop__sig: 'vi',
 	godot_audio_sample_stop: function (p_id) {
-		if (!ENVIRONMENT_IS_PTHREAD) {
+		if (_emscripten_is_main_runtime_thread()) {
 			_godot_audio_sample_stop_main(p_id, 0);
 			return;
 		}
@@ -1003,10 +1005,10 @@ const _GodotAudioSampleDriver = {
 		return playback ? playback.getPlaybackPosition() : 0;
 	},
 
-	godot_audio_sample_update_pitch_scale__deps: ['godot_audio_sample_update_pitch_scale_main', '$GodotRuntime'],
+	godot_audio_sample_update_pitch_scale__deps: ['godot_audio_sample_update_pitch_scale_main', '$GodotRuntime', 'emscripten_is_main_runtime_thread'],
 	godot_audio_sample_update_pitch_scale__sig: 'vif',
 	godot_audio_sample_update_pitch_scale: function (p_id, p_pitch_scale) {
-		if (!ENVIRONMENT_IS_PTHREAD) {
+		if (_emscripten_is_main_runtime_thread()) {
 			_godot_audio_sample_update_pitch_scale_main(p_id, p_pitch_scale, 0);
 			return;
 		}
@@ -1028,10 +1030,10 @@ const _GodotAudioSampleDriver = {
 		}
 	},
 
-	godot_audio_sample_set_volumes_linear__deps: ['godot_audio_sample_set_volumes_linear_main', '$GodotRuntime'],
+	godot_audio_sample_set_volumes_linear__deps: ['godot_audio_sample_set_volumes_linear_main', '$GodotRuntime', 'emscripten_is_main_runtime_thread'],
 	godot_audio_sample_set_volumes_linear__sig: 'viiiii',
 	godot_audio_sample_set_volumes_linear: function (p_id, p_buses, p_buses_size, p_volume, p_volume_size) {
-		if (!ENVIRONMENT_IS_PTHREAD) {
+		if (_emscripten_is_main_runtime_thread()) {
 			_godot_audio_sample_set_volumes_linear_main(p_id, p_buses, p_buses_size, p_volume, p_volume_size, 0);
 			return;
 		}
