@@ -145,6 +145,12 @@ def configure(env, env_mono):
             os.path.join(mono_runtime_path, "src", "pinvoke.c"),
         ]
 
+        # The .NET 10 packs give System.Threading.Lock the same owner ID on
+        # every thread; this links a per-thread one (see the source file).
+        if env["threads"]:
+            wasm_sources.append(os.path.join(this_script_dir, "wasm_thread_id.c"))
+            env.Append(LINKFLAGS=["-Wl,--wrap=SystemNative_TryGetUInt32OSThreadId"])
+
         env_thirdparty.add_source_files(env.modules_sources, wasm_sources)
 
         env.AddJSLibraries([os.path.join(mono_runtime_path, "src", "es6", "dotnet.es6.lib.js")])
