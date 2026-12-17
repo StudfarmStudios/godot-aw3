@@ -2,7 +2,6 @@ import glob
 import os
 import os.path
 import shutil
-from glob import glob
 
 
 def is_desktop(platform):
@@ -102,7 +101,8 @@ def configure(env, env_mono):
         env_thirdparty.Prepend(CPPPATH=os.path.join(mono_runtime_path, "include", "wasm"))
         get_runtime_pack_project_includes = os.path.join(get_runtime_pack_project_path, "obj", "Release", "net9.0", rid, "wasm", "for-publish")
 
-        aot_dir = env.get("mono_wasm_aot_dir", "")
+        # mono_aot_dir is the name this option had before it was merged with mono_wasm_aot_dir.
+        aot_dir = env.get("mono_wasm_aot_dir", "") or env.get("mono_aot_dir", "")
         if aot_dir:
             # Link a game's AOT-compiled assemblies into the template. The game's publish generated
             # the tables runtime.c and pinvoke.c include (driver-gen.c registers the AOT modules and
@@ -131,39 +131,6 @@ def configure(env, env_mono):
             os.path.join(mono_runtime_path, "src", "corebindings.c"),
             os.path.join(mono_runtime_path, "src", "pinvoke.c"),
         ]
-
-        # Ahead-of-time compiled game code, if a publish made with
-        # RunAOTCompilation=true was pointed at with mono_aot_dir. The runtime is
-        # embedded in this binary, so the AOT images have to be linked in here
-        # rather than emitted alongside the game: runtime.c registers them from
-        # the generated driver-gen.c and switches the execution engine from
-        # interpreter-only to LLVMONLY_INTERP (AOT code where it exists, the
-        # interpreter for whatever was not compiled).
-        aot_dir = env["mono_aot_dir"]
-        if aot_dir:
-            aot_dir = os.path.abspath(aot_dir)
-            driver_gen = os.path.join(aot_dir, "driver-gen.c")
-            if not os.path.isfile(driver_gen):
-                raise RuntimeError("mono_aot_dir has no driver-gen.c: '" + aot_dir + "'.")
-
-            aot_objects = sorted(glob(os.path.join(aot_dir, "*.dll.o")))
-            if not aot_objects:
-                raise RuntimeError("mono_aot_dir has no AOT objects (*.dll.o): '" + aot_dir + "'.")
-
-            print("Mono: linking %d AOT-compiled assemblies from '%s'." % (len(aot_objects), aot_dir))
-
-            env_thirdparty.Append(CPPDEFINES=["ENABLE_AOT", "EE_MODE_LLVMONLY_INTERP"])
-            env_thirdparty.Prepend(CPPPATH=[aot_dir])
-            # runtime.c calls register_aot_modules() with no declaration in scope.
-            env_thirdparty.Append(
-                CCFLAGS=["-include", os.path.join(this_script_dir, "wasm_aot_decl.h")]
-            )
-            wasm_sources.append(driver_gen)
-            # Added as sources rather than LINKFLAGS so SCons tracks their
-            # contents: the flag string never changes between builds, so a
-            # re-AOT'd game would otherwise be silently linked from stale
-            # objects and fail at startup against the new assemblies.
-            env.modules_sources.extend(aot_objects)
 
         env_thirdparty.add_source_files(env.modules_sources, wasm_sources)
 
