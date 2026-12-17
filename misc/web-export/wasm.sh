@@ -382,7 +382,9 @@ PY
     # GodotTools resolves the solution by looking for one that references the
     # csproj, or falls back to <assembly>.sln, which must exist.
     if ! ls "$GAME"/*.sln "$GAME"/*.slnx >/dev/null 2>&1; then
-        (cd "$GAME" && dotnet new sln -n "$ASSEMBLY" >/dev/null && dotnet sln "$ASSEMBLY.sln" add "$CSPROJ_PATH" >/dev/null)
+        # The .NET 10 SDK writes an .slnx unless told otherwise, and the fallback
+        # GodotTools looks for is the .sln.
+        (cd "$GAME" && dotnet new sln --format sln -n "$ASSEMBLY" >/dev/null && dotnet sln "$ASSEMBLY.sln" add "$CSPROJ_PATH" >/dev/null)
         info "created $ASSEMBLY.sln"
     fi
 
