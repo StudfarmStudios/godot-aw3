@@ -32,7 +32,7 @@
 
 #include "core/os/mutex.h"
 #include "core/templates/vector.h"
-#include "servers/audio/audio_server.h"
+#include "servers/audio/audio_driver.h"
 
 struct SDL_AudioStream;
 

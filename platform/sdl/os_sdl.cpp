@@ -41,6 +41,13 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#if defined(__FreeBSD__) || defined(__OpenBSD__) || (defined(__GLIBC_MINOR__) && (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 26))
+// getentropy() is in <unistd.h>.
+#define UNIX_GET_ENTROPY
+#elif !defined(NO_URANDOM)
+#include <fcntl.h>
+#endif
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -53,6 +60,40 @@ void OS_SDL::initialize() {
 
 void OS_SDL::initialize_joypads() {
 	// Joypads are driven by the SDL event loop, owned by DisplayServerSDL.
+}
+
+// OS_Unix no longer provides this: each platform supplies its own entropy source.
+Error OS_SDL::get_entropy(uint8_t *r_buffer, int p_bytes) {
+#if defined(UNIX_GET_ENTROPY)
+	int left = p_bytes;
+	int ofs = 0;
+	while (left > 0) {
+		// getentropy() fills at most 256 bytes per call.
+		int chunk = MIN(left, 256);
+		ERR_FAIL_COND_V(getentropy(r_buffer + ofs, chunk), FAILED);
+		left -= chunk;
+		ofs += chunk;
+	}
+	return OK;
+#elif !defined(NO_URANDOM)
+	int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+	ERR_FAIL_COND_V(fd < 0, FAILED);
+	int left = p_bytes;
+	int ofs = 0;
+	while (left > 0) {
+		ssize_t ret = read(fd, r_buffer + ofs, left);
+		if (ret <= 0) {
+			close(fd);
+			ERR_FAIL_V(FAILED);
+		}
+		left -= ret;
+		ofs += ret;
+	}
+	close(fd);
+	return OK;
+#else
+	return ERR_UNAVAILABLE;
+#endif
 }
 
 String OS_SDL::get_processor_name() const {
