@@ -268,7 +268,7 @@ Ref<Image> CompressedTexture2D::get_image() const {
 				f->get_32(); // reserved
 				f->get_32(); // reserved
 				f->get_32(); // reserved
-				Ref<Image> img = load_image_from_file(f, 0);
+				Ref<Image> img = load_image_from_file(f);
 				if (img.is_valid() && !img->is_empty()) {
 					return img;
 				}
