@@ -26,6 +26,10 @@
     <WasmEnableThreads Condition="'$(WasmEnableThreads)' == ''">true</WasmEnableThreads>
     <WasmEnableExceptionHandling>true</WasmEnableExceptionHandling>
     <WasmEnableSIMD>true</WasmEnableSIMD>
+    <!-- Since .NET 10 the WebAssembly SDK only builds the native runtime for applications, and
+         this project is a library. That build is what generates the tables in
+         'browser-wasm/wasm/for-publish' (pinvoke-table.h and friends) the engine compiles against. -->
+    <IsBrowserWasmProject>true</IsBrowserWasmProject>
   </PropertyGroup>
 
   <!--

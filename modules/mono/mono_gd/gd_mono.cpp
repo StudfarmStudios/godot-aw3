@@ -102,7 +102,9 @@ mono_assembly_load_from_full_fn mono_assembly_load_from_full = nullptr;
 
 #ifdef WEB_ENABLED
 extern "C" {
-void mono_wasm_load_runtime(int debug_level);
+// Defined by driver.c in the runtime pack. This is the .NET 10 signature: the app context
+// properties .NET 9 hardcoded in there are now the caller's to pass.
+void mono_wasm_load_runtime(int debug_level, int propertyCount, const char **propertyKeys, const char **propertyValues);
 void mono_wasm_init_finalizer_thread(void);
 }
 
@@ -679,7 +681,11 @@ godot_plugins_initialize_fn initialize_monovm_and_godot_plugins(bool &r_runtime_
 		OS::get_singleton()->set_environment("MONO_GC_PARAMS", "nursery-size=16m,default-allowance-ratio=4");
 	}
 
-	mono_wasm_load_runtime(GD_MONO_WASM_DEBUG_LEVEL);
+	// The same two properties the runtime's own fallback startup (initialize_runtime in
+	// driver.c) passes; they were all .NET 9 set when it took none.
+	static const char *appctx_keys[] = { "APP_CONTEXT_BASE_DIRECTORY", "RUNTIME_IDENTIFIER" };
+	static const char *appctx_values[] = { "/", "browser-wasm" };
+	mono_wasm_load_runtime(GD_MONO_WASM_DEBUG_LEVEL, 2, appctx_keys, appctx_values);
 
 #ifdef GD_MONO_WASM_AOT
 	mono_trace_set_log_handler(gd_mono_wasm_log, nullptr);
