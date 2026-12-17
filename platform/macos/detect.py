@@ -354,7 +354,7 @@ def configure(env: "SConsEnvironment"):
             )
             sys.exit(255)
 
-        env.AppendUnique(CPPDEFINES=["WEBGPU_ENABLED", "RD_ENABLED"])
+        env.AppendUnique(CPPDEFINES=["WEBGPU_ENABLED"])
         env.Prepend(CPPPATH=[os.path.join(dawn_sdk_path, "include")])
         env.Prepend(LIBPATH=[os.path.join(dawn_sdk_path, "lib")])
         env.Append(LIBS=["webgpu_dawn"])

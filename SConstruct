@@ -719,9 +719,13 @@ if env["scu_build"]:
 
     methods.set_scu_folders(scu_builders.generate_scu_files(max_includes_per_scu))
 
+if env["platform"] == "web" and env["webgpu"]:
+    # The WebGPU driver is what brings RenderingDevice to the web platform.
+    env["rendering_device"] = True
+
 if env["rendering_device"]:
-    if env["platform"] == "web":
-        # Not available in the web platform.
+    if env["platform"] == "web" and not env["webgpu"]:
+        # Not available in the web platform without the WebGPU driver.
         env["rendering_device"] = False
     else:
         env.Append(CPPDEFINES=["RD_ENABLED"])
@@ -734,6 +738,7 @@ if not env["rendering_device"] or not (env["forward_mobile_renderer"] or env["fo
     env["d3d12"] = False
     env["metal"] = False
     env["vulkan"] = False
+    env["webgpu"] = False
 
 # Must happen after the flags' definition, as configure is when most flags
 # are actually handled to change compile options, etc.

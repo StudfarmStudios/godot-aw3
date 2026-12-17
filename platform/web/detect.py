@@ -96,7 +96,10 @@ def get_flags():
         "arch": "wasm32",
         "target": "template_debug",
         "builtin_pcre2_with_jit": False,
+        # RenderingDevice is only built with `webgpu=yes` (see SConstruct), and
+        # WebGPU is then its only driver.
         "rendering_device": False,
+        "vulkan": False,
         # Embree is heavy and requires too much memory (GH-70621).
         "module_raycast_enabled": False,
         # Use -Os to prioritize optimizing for reduced file size. This is
@@ -291,7 +294,7 @@ def configure(env: "SConsEnvironment"):
         env.Append(LINKFLAGS=["-sGL_ENABLE_GET_PROC_ADDRESS=0"])
 
     if env["webgpu"]:
-        env.AppendUnique(CPPDEFINES=["WEBGPU_ENABLED", "RD_ENABLED"])
+        env.AppendUnique(CPPDEFINES=["WEBGPU_ENABLED"])
         # Emscripten 4.0.10+ uses the emdawnwebgpu port; -sUSE_WEBGPU=1 was removed in 5.0.
         # Pass --use-port=emdawnwebgpu to both CCFLAGS (for headers) and LINKFLAGS (for JS glue).
         env.Append(CCFLAGS=["--use-port=emdawnwebgpu"])
