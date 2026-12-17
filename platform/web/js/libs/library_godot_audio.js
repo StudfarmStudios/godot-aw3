@@ -37,6 +37,22 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 	let audioPositionWorkletPromise = ctx.audioWorklet ? ctx.audioWorklet.addModule(positionWorkletPath) : null;
 	/** @type {!Array<AudioWorkletNode>} */
 	const audioPositionWorkletNodes = [];
+	/**
+	 * Frame counters shared with the position worklets, one per node. A page
+	 * that can share memory reads a playback's position from here on demand,
+	 * and its processors then post no messages at all.
+	 * @type {!WeakMap<!AudioWorkletNode, !Int32Array>}
+	 */
+	const audioPositionWorkletFrames = new WeakMap();
+	/** @type {boolean} */
+	const canSharePosition = typeof SharedArrayBuffer !== 'undefined' && globalThis['crossOriginIsolated'] === true;
+	/**
+	 * Volume mixers that no playback is using. A mixer is 8 nodes and 12
+	 * connections, so playbacks hand theirs back rather than build a new one
+	 * for every sound.
+	 * @type {!Array<!GodotVolumeMixer>}
+	 */
+	const volumeMixerPool = [];
 
 	/** @enum {string} */
 	const LoopMode = {
@@ -83,9 +99,11 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 	/**
 	 * A mixing sub-graph to control GodotPlayback volume outputs to a GodotBus.
 	 * @typedef {{
-	 *   setVolume: function(!Float32Array): void,
+	 *   setVolume: function(!Float32Array, number=): void,
 	 *   getInputNode: function(): !AudioNode,
 	 *   getOutputNode: function(): !AudioNode,
+	 *   attach: function(number): void,
+	 *   detach: function(): void,
 	 *   clear: function(): void,
 	 * }}
 	 */
@@ -201,10 +219,10 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 	}
 
 	/**
-	 * @param {number} bus
+	 * Builds a mixer that is not routed anywhere yet, see `acquireVolumeMixer()`.
 	 * @return {!GodotVolumeMixer}
 	 */
-	function createVolumeMixer(bus) {
+	function createVolumeMixer() {
 		/** @type {!ChannelSplitterNode} */ const splitter = ctx.createChannelSplitter(NUMBER_OF_WEB_CHANNELS);
 		/** @type {!Array<!GainNode>} */ const channels = [];
 		/** @type {!ChannelMergerNode} */ const merger = ctx.createChannelMerger(NUMBER_OF_WEB_CHANNELS);
@@ -213,23 +231,49 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 			splitter.connect(ch, idx).connect(merger, 0, idx);
 			channels[idx] = ch;
 		});
-		merger.connect(getBus(bus).getInputNode());
+		// The gains as they were last written. Positional players send their
+		// volumes every frame for every live sound, mostly unchanged.
+		/** @type {!Float32Array} */ const applied = new Float32Array(NUMBER_OF_WEB_CHANNELS);
+		/** @type {boolean} */ let appliedValid = false;
+		/**
+		 * @param {number} channel
+		 * @param {number} value
+		 */
+		function setGain(channel, value) {
+			if (appliedValid && applied[channel] === value) {
+				return;
+			}
+			applied[channel] = value;
+			channels[channel].gain.value = value;
+		}
 
 		const node = {};
 		/** @return {!AudioNode} */ node.getInputNode = () => splitter;
 		/** @return {!AudioNode} */ node.getOutputNode = () => merger;
-		/** @param {!Float32Array} volume */
-		node.setVolume = function (volume) {
-			if (volume.length !== MAX_VOLUME_CHANNELS) {
-				GodotRuntime.error(`Volume length isn't "${MAX_VOLUME_CHANNELS}", is ${volume.length} instead`);
+		/**
+		 * @param {!Float32Array} volume
+		 * @param {number=} offset Index of this mixer's first channel in `volume`.
+		 */
+		node.setVolume = function (volume, offset = 0) {
+			if (volume.length - offset < MAX_VOLUME_CHANNELS) {
+				GodotRuntime.error(`Volume length isn't "${MAX_VOLUME_CHANNELS}", is ${Math.max(volume.length - offset, 0)} instead`);
 				return;
 			}
-			channels[WebChannel.CHANNEL_L].gain.value = volume[GodotChannel.CHANNEL_L] ?? 0;
-			channels[WebChannel.CHANNEL_R].gain.value = volume[GodotChannel.CHANNEL_R] ?? 0;
-			channels[WebChannel.CHANNEL_SL].gain.value = volume[GodotChannel.CHANNEL_SL] ?? 0;
-			channels[WebChannel.CHANNEL_SR].gain.value = volume[GodotChannel.CHANNEL_SR] ?? 0;
-			channels[WebChannel.CHANNEL_C].gain.value = volume[GodotChannel.CHANNEL_C] ?? 0;
-			channels[WebChannel.CHANNEL_LFE].gain.value = volume[GodotChannel.CHANNEL_LFE] ?? 0;
+			setGain(WebChannel.CHANNEL_L, volume[offset + GodotChannel.CHANNEL_L]);
+			setGain(WebChannel.CHANNEL_R, volume[offset + GodotChannel.CHANNEL_R]);
+			setGain(WebChannel.CHANNEL_SL, volume[offset + GodotChannel.CHANNEL_SL]);
+			setGain(WebChannel.CHANNEL_SR, volume[offset + GodotChannel.CHANNEL_SR]);
+			setGain(WebChannel.CHANNEL_C, volume[offset + GodotChannel.CHANNEL_C]);
+			setGain(WebChannel.CHANNEL_LFE, volume[offset + GodotChannel.CHANNEL_LFE]);
+			appliedValid = true;
+		};
+		/** @param {number} bus */
+		node.attach = function (bus) {
+			merger.connect(getBus(bus).getInputNode());
+		};
+		// Leaves the bus, keeping the inner graph (and its gains) for the next user.
+		node.detach = function () {
+			merger.disconnect();
 		};
 		node.clear = function () {
 			splitter.disconnect();
@@ -239,6 +283,23 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 			merger.disconnect();
 		};
 		return node;
+	}
+	/**
+	 * @param {number} bus
+	 * @return {!GodotVolumeMixer}
+	 */
+	function acquireVolumeMixer(bus) {
+		const mixer = volumeMixerPool.pop() ?? createVolumeMixer();
+		mixer.attach(bus);
+		return mixer;
+	}
+	/**
+	 * The mixer's input must already be disconnected from its source.
+	 * @param {!GodotVolumeMixer} mixer
+	 */
+	function releaseVolumeMixer(mixer) {
+		mixer.detach();
+		volumeMixerPool.push(mixer);
 	}
 	/**
 	 * @param {string} streamId
@@ -302,9 +363,15 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 		/** @type {boolean} */ let paused = false;
 		/** @type {number} */ let processed = 0;
 		/** @type {number} */ let pitchScale = 1;
+		// The rate as last written to the current source, NaN when nothing was.
+		/** @type {number} */ let appliedPitchScale = NaN;
 		/** @type {?AudioBufferSourceNode} */ let source = null;
 		/** @type {?AudioWorkletNode} */ let worklet = null;
 		/** @type {number} */ let workletId = 0;
+		// Shared with the worklet when the page can share memory: [id, frames].
+		/** @type {?Int32Array} */ let workletFrames = null;
+		/** @type {number} */ let workletFramesRead = 0;
+		/** @type {number} */ const end = loopEnd ? Math.min(loopEnd, length) : length;
 
 		const node = {};
 		function attachWorklet() {
@@ -314,33 +381,62 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 			if (audioPositionWorkletNodes.length > 0) {
 				worklet = audioPositionWorkletNodes.pop();
 			} else {
-				worklet = new AudioWorkletNode(/** @type {!AudioContext} */ (ctx), 'godot-position-reporting-processor');
+				const options = {};
+				/** @type {?SharedArrayBuffer} */ let positionBuffer = null;
+				if (canSharePosition) {
+					positionBuffer = new SharedArrayBuffer(2 * Int32Array.BYTES_PER_ELEMENT);
+					options['processorOptions'] = { 'positionBuffer': positionBuffer };
+				}
+				worklet = new AudioWorkletNode(/** @type {!AudioContext} */ (ctx), 'godot-position-reporting-processor', options);
+				if (positionBuffer) {
+					audioPositionWorkletFrames.set(worklet, new Int32Array(positionBuffer));
+				}
 			}
-			const end = loopEnd ? Math.min(loopEnd, length) : length;
-			worklet.port.onmessage = (event) => {
+			workletFrames = audioPositionWorkletFrames.get(worklet) ?? null;
+			workletFramesRead = 0;
+			// A processor that shares its counter posts nothing.
+			worklet.port.onmessage = workletFrames ? null : (event) => {
 				const [id, data] = event.data;
 				if (id != workletId) {
 					return;
 				}
-				processed += data;
-				if (processed > end) {
-					processed -= end;
-					if (looping) {
-						processed += loopBegin;
-					}
-				}
+				advance(data);
 			};
 			worklet.parameters.get('id').setValueAtTime(workletId, ctx.currentTime);
 			worklet.parameters.get('scale').setValueAtTime(pitchScale, ctx.currentTime);
 			source.connect(worklet);
 		}
+		/**
+		 * Moves the position on by frames the worklet counted.
+		 * @param {number} frames
+		 */
+		function advance(frames) {
+			processed += frames;
+			if (processed > end) {
+				const loopLength = looping ? end - loopBegin : 0;
+				if (loopLength > 0) {
+					// The shared counter is only read on demand, so one read
+					// can span several passes of the loop.
+					processed = loopBegin + ((processed - end) % loopLength);
+				} else {
+					processed -= end;
+					if (looping) {
+						processed += loopBegin;
+					}
+				}
+			}
+		}
 		/** @param {!Array<number>} newBuses */
 		function compareOutputs(newBuses) {
-			const keys = Array.from(output.mixers.keys());
-			if (keys.length != newBuses.length) {
+			if (output.mixers.size != newBuses.length) {
 				return false;
 			}
-			return newBuses.find((b) => !keys.includes(b)) === undefined;
+			for (let idx = 0; idx < newBuses.length; idx++) {
+				if (!output.mixers.has(newBuses[idx])) {
+					return false;
+				}
+			}
+			return true;
 		}
 		/**
 		 * @param {!Array<number>} newBuses
@@ -355,7 +451,7 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 					if (source) {
 						source.disconnect(mixer.getInputNode());
 					}
-					mixer.clear();
+					releaseVolumeMixer(mixer);
 				}
 				output.mixers.clear();
 			}
@@ -364,14 +460,13 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 				const bus = newBuses[idx];
 				let mixer = output.mixers.get(bus);
 				if (!mixer) {
-					mixer = createVolumeMixer(bus);
+					mixer = acquireVolumeMixer(bus);
 					if (source) {
 						source.connect(mixer.getInputNode());
 					}
 					output.mixers.set(bus, mixer);
 				}
-				const size = MAX_VOLUME_CHANNELS;
-				mixer.setVolume(volumes.slice(idx * size, (idx * size) + size));
+				mixer.setVolume(volumes, idx * MAX_VOLUME_CHANNELS);
 			}
 		}
 		function clearSource() {
@@ -383,10 +478,8 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 			}
 			output.mixers.forEach(function (mixer, key, map) {
 				if (mixer) {
-					if (source) {
-						source.disconnect(mixer.getInputNode());
-					}
-					mixer.clear();
+					// The source was disconnected from every mixer above.
+					releaseVolumeMixer(mixer);
 				}
 				map.set(key, null);
 			});
@@ -396,6 +489,8 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 				audioPositionWorkletNodes.push(worklet);
 				worklet = null;
 			}
+			workletFrames = null;
+			appliedPitchScale = NaN;
 			started = false;
 			paused = false;
 			processed = 0;
@@ -454,6 +549,13 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 			if (!source || paused) {
 				return;
 			}
+			// Sent every frame for every live positional sound. Writing an
+			// unchanged rate is not free, and each write to the worklet
+			// schedules one more automation event.
+			if (appliedPitchScale === pitchScale) {
+				return;
+			}
+			appliedPitchScale = pitchScale;
 			source.playbackRate.value = pitchScale;
 			if (worklet) {
 				worklet.parameters.get('scale').setValueAtTime(pitchScale, ctx.currentTime);
@@ -469,6 +571,7 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 				return;
 			}
 			if (enable) {
+				appliedPitchScale = 0;
 				source.playbackRate.value = 0;
 				if (worklet) {
 					worklet.parameters.get('scale').setValueAtTime(0, ctx.currentTime);
@@ -479,6 +582,17 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 		};
 		/** @return {number} */
 		function getPlaybackPosition() {
+			// Until the processor has picked up this playback's id, the counter
+			// still belongs to whoever used the worklet before.
+			if (workletFrames && Atomics.load(workletFrames, 0) === workletId) {
+				const total = Atomics.load(workletFrames, 1);
+				// The counter wraps as a 32-bit integer; so does the difference.
+				const frames = (total - workletFramesRead) | 0;
+				workletFramesRead = total;
+				if (frames > 0) {
+					advance(frames);
+				}
+			}
 			return processed / sampleRate;
 		}
 		node.stop = clearSource;
@@ -610,6 +724,7 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 		streams.clear();
 		buses.splice(0, buses.length).forEach((b) => b.clear());
 		audioPositionWorkletNodes.splice(0, audioPositionWorkletNodes.length);
+		volumeMixerPool.splice(0, volumeMixerPool.length).forEach((m) => m.clear());
 		ctx = null;
 	}
 	const driver = /** @struct */ {
