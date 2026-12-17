@@ -99,7 +99,12 @@ def configure(env, env_mono):
         if env["dlink_enabled"]:
             env_thirdparty.Append(CPPDEFINES=["WASM_SUPPORTS_DLOPEN"])
         env_thirdparty.Prepend(CPPPATH=os.path.join(mono_runtime_path, "include", "wasm"))
-        get_runtime_pack_project_includes = os.path.join(get_runtime_pack_project_path, "obj", "Release", "net9.0", rid, "wasm", "for-publish")
+        # The folder name is GetRuntimePack.csproj's TargetFramework. It has to be the framework
+        # GodotSharp targets: the game's publish ships that version's class library, and it only
+        # runs on the Mono runtime of the same version, which is the one linked in here.
+        get_runtime_pack_project_includes = os.path.join(
+            get_runtime_pack_project_path, "obj", "Release", "net10.0", rid, "wasm", "for-publish"
+        )
 
         # mono_aot_dir is the name this option had before it was merged with mono_wasm_aot_dir.
         aot_dir = env.get("mono_wasm_aot_dir", "") or env.get("mono_aot_dir", "")
