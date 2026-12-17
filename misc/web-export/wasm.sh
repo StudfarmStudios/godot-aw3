@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# godot-aw3 web export: add AOT-compiled C# + WebGPU web support to a Godot 4.7
+# godot-aw3 web export: add AOT-compiled C# + WebGPU web support to a Godot 4.8
 # C# game, using this engine fork. Idempotent, non-interactive, meant to be run
 # by a person or an agent from a checkout of the fork.
 #
-#   misc/web-export/wasm.sh toolchain            emsdk + .NET 9 (wasm-tools) under $WASM_HOME
+#   misc/web-export/wasm.sh toolchain            emsdk + .NET 10 (wasm-tools) under $WASM_HOME
 #   misc/web-export/wasm.sh engine               editor, C# glue + GodotSharp nupkgs, bootstrap web template
 #   misc/web-export/wasm.sh prepare <game-dir>   nuget.config, csproj import, entry stub, .sln, project.godot, Web preset
 #   misc/web-export/wasm.sh export  <game-dir>   two-pass export (publish -> relink template -> swap) into <game>/builds/web
@@ -14,7 +14,7 @@
 # Environment (all optional):
 #   WASM_HOME         where toolchains go            (default ~/.godot-aw3)
 #   EMSDK_DIR         emsdk checkout                 (default $WASM_HOME/emsdk)
-#   DOTNET_DIR        .NET 9 SDK with wasm-tools     (default $WASM_HOME/dotnet9)
+#   DOTNET_DIR        .NET 10 SDK with wasm-tools    (default $WASM_HOME/dotnet10)
 #   ENGINE_DIR        the godot-aw3 checkout         (default: the repo this script lives in)
 #   GODOT_EDITOR_BIN  editor executable override     (default <engine>/bin/godot.<host>.editor.<arch>.mono)
 #   NUGET_PACKAGES    NuGet global-packages folder   (default ~/.nuget/packages)
@@ -38,7 +38,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="${ENGINE_DIR:-$(cd "$SCRIPT_DIR/../.." && pwd)}"
 WASM_HOME="${WASM_HOME:-$HOME/.godot-aw3}"
 EMSDK_DIR="${EMSDK_DIR:-$WASM_HOME/emsdk}"
-DOTNET_DIR="${DOTNET_DIR:-$WASM_HOME/dotnet9}"
+# Godot 4.8's C# assemblies target net10.0, and the Mono runtime linked into the
+# web template has to be the one the game's publish ships its class library for.
+DOTNET_CHANNEL="${DOTNET_CHANNEL:-10.0}"
+DOTNET_DIR="${DOTNET_DIR:-$WASM_HOME/dotnet${DOTNET_CHANNEL%%.*}}"
 # Godot 4.8 requires Emscripten 6.0.1+ (6.0.12+ for dlink with threads).
 EMSDK_VERSION="${EMSDK_VERSION:-6.0.12}"
 AOT_MODE="${AOT_MODE:-LLVMOnlyInterp}"
@@ -77,6 +80,14 @@ JOBS="${JOBS:-$( (sysctl -n hw.ncpu 2>/dev/null || nproc) )}"
 EDITOR_BIN="${GODOT_EDITOR_BIN:-$ENGINE_DIR/bin/godot.$HOST_PLATFORM.editor.$HOST_ARCH.mono}"
 TEMPLATE_ZIP="$ENGINE_DIR/bin/godot.web.template_release.wasm32.mono.zip"
 NUPKGS="$ENGINE_DIR/bin/GodotSharp/Tools/nupkgs"
+# The version the fork's Godot.* packages carry: version.py's major.minor.patch,
+# which is what build_assemblies.py gives a stable engine. The game's
+# Godot.NET.Sdk version has to name the same one.
+GODOT_PKG_VERSION="$(awk -F' = ' '$1 == "major" || $1 == "minor" || $1 == "patch" { v = v sep $2; sep = "." } END { print v }' "$ENGINE_DIR/version.py")"
+if [[ ! "$GODOT_PKG_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "cannot read the engine version from $ENGINE_DIR/version.py (got '$GODOT_PKG_VERSION')" >&2
+    exit 1
+fi
 GODOTSHARP_DLL="$ENGINE_DIR/bin/GodotSharp/Api/Release/GodotSharp.dll"
 NUGET_PACKAGES_DIR="${NUGET_PACKAGES:-$HOME/.nuget/packages}"
 # Normalize lexically: the directory need not exist yet for toolchain, engine,
@@ -149,12 +160,12 @@ cmd_toolchain() {
     fi
     info "$("$EMSDK_DIR/upstream/emscripten/emcc" --version | head -1)"
 
-    log ".NET 9 SDK ($DOTNET_ARCH) at $DOTNET_DIR"
+    log ".NET $DOTNET_CHANNEL SDK ($DOTNET_ARCH) at $DOTNET_DIR"
     # Must be the native-arch SDK: an x64 SDK under Rosetta wedges the
     # wasm-tools workload install at 0 % CPU forever.
     if [[ ! -x "$DOTNET_DIR/dotnet" ]]; then
         curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- \
-            --channel 9.0 --architecture "$DOTNET_ARCH" --install-dir "$DOTNET_DIR"
+            --channel "$DOTNET_CHANNEL" --architecture "$DOTNET_ARCH" --install-dir "$DOTNET_DIR"
     fi
     if ! DOTNET_ROOT="$DOTNET_DIR" "$DOTNET_DIR/dotnet" workload list 2>/dev/null | grep -q '^wasm-tools'; then
         DOTNET_ROOT="$DOTNET_DIR" "$DOTNET_DIR/dotnet" workload install wasm-tools
@@ -171,7 +182,7 @@ mono_sources_newer_than_assemblies() {
 }
 
 purge_nuget_cache() {
-    # NuGet reuses a cached 4.7.1 and never re-resolves through the source
+    # NuGet reuses a cached $GODOT_PKG_VERSION and never re-resolves through the source
     # mapping, so a stale or nuget.org copy silently wins over the fork's.
     local p
     for p in godotsharp godotsharpeditor godot.net.sdk godot.sourcegenerators; do
@@ -214,7 +225,7 @@ cmd_engine() {
     else
         info "present and newer than modules/mono: $GODOTSHARP_DLL"
     fi
-    [[ -f "$NUPKGS/GodotSharp.4.7.1.nupkg" ]] || die "no GodotSharp nupkg under $NUPKGS"
+    [[ -f "$NUPKGS/GodotSharp.$GODOT_PKG_VERSION.nupkg" ]] || die "no GodotSharp nupkg under $NUPKGS"
 
     log "bootstrap web template"
     # No AOT images in it, so it cannot run a game; it exists so the first
@@ -254,7 +265,7 @@ cmd_prepare() {
     dotnet_env
     log "prepare $GAME (assembly $ASSEMBLY)"
 
-    # nuget.config: the fork's packages carry the same 4.7.1 version as
+    # nuget.config: the fork's packages carry the same $GODOT_PKG_VERSION version as
     # nuget.org's, so only the source mapping decides which one a restore gets.
     local nuget="$GAME/nuget.config"
     if [[ -f "$nuget" ]] && grep -qF "$NUPKGS" "$nuget"; then
@@ -283,9 +294,9 @@ EOF
         info "wrote nuget.config"
     fi
     # A cached copy from anywhere else wins over the mapping; check provenance.
-    local meta="$NUGET_PACKAGES_DIR/godotsharp/4.7.1/.nupkg.metadata"
+    local meta="$NUGET_PACKAGES_DIR/godotsharp/$GODOT_PKG_VERSION/.nupkg.metadata"
     if [[ -f "$meta" ]] && ! grep -qF "$NUPKGS" "$meta"; then
-        info "cached GodotSharp 4.7.1 came from $(sed -n 's/.*"source": *"\(.*\)".*/\1/p' "$meta"), not $NUPKGS"
+        info "cached GodotSharp $GODOT_PKG_VERSION came from $(sed -n 's/.*"source": *"\(.*\)".*/\1/p' "$meta"), not $NUPKGS"
         purge_nuget_cache
     fi
 
@@ -602,12 +613,12 @@ cmd_doctor() {
     if [[ -f "$ENGINE_DIR/.scons_env.json" ]]; then
         info "last web link: mono_aot_dir=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('mono_aot_dir','(none)'))" "$ENGINE_DIR/.scons_env.json" 2>/dev/null || echo '?')"
     fi
-    local meta="$NUGET_PACKAGES_DIR/godotsharp/4.7.1/.nupkg.metadata"
+    local meta="$NUGET_PACKAGES_DIR/godotsharp/$GODOT_PKG_VERSION/.nupkg.metadata"
     if [[ -f "$meta" ]]; then
         local src; src="$(sed -n 's/.*"source": *"\(.*\)".*/\1/p' "$meta")"
-        info "nuget cache ($NUGET_PACKAGES_DIR) GodotSharp 4.7.1 from: $src $( [[ "$src" == "$NUPKGS" ]] && echo '(this engine)' || echo '(NOT this engine — prepare purges it)' )"
+        info "nuget cache ($NUGET_PACKAGES_DIR) GodotSharp $GODOT_PKG_VERSION from: $src $( [[ "$src" == "$NUPKGS" ]] && echo '(this engine)' || echo '(NOT this engine — prepare purges it)' )"
     else
-        info "nuget cache ($NUGET_PACKAGES_DIR): no GodotSharp 4.7.1 cached"
+        info "nuget cache ($NUGET_PACKAGES_DIR): no GodotSharp $GODOT_PKG_VERSION cached"
     fi
     if [[ -n "${1:-}" ]]; then
         resolve_game "$1"

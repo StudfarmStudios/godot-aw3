@@ -40,10 +40,12 @@ come from the current export. Every invocation writes a fresh build record.
 Larger modules start first so small framework assemblies cannot delay the last
 large compilation. This does not change optimization flags or manifest order.
 
-`prepare-pgo-sdk.py` is an opt-in, idempotent Emscripten 4.0.20 compatibility
-patch for LLVM profile metadata symbols containing dots. It backs up
+`prepare-pgo-sdk.py` is an opt-in, idempotent Emscripten compatibility patch
+for LLVM profile metadata symbols containing dots. It backs up
 `tools/shared.py`, changes only their JavaScript identifiers, and refuses an
-unrecognized SDK implementation. It is unnecessary for ordinary release AOT.
+unrecognized SDK implementation. It knows the `asmjs_mangle` of Emscripten
+4.0.20 and of 6.0.12; the 6.0.12 form has not been run through a real
+instrumented link yet. It is unnecessary for ordinary release AOT.
 
 Link each AOT directory into the matching engine variant with SCons:
 `wasm_pgo=off|generate|use`, `mono_aot_dir=/absolute/aot-directory`, and, for
