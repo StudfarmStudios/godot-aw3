@@ -2937,6 +2937,12 @@ bool RenderingDeviceDriverWebGPU::_supports_rw_storage_format(WGPUTextureFormat 
 	}
 }
 
+RDD::TextureSamples RenderingDeviceDriverWebGPU::texture_get_nearest_supported_samples(const TextureFormat &p_format) {
+	// Same mapping as _wgpu_sample_count() and API_TRAIT_SUPPORTED_TEXTURE_SAMPLE_COUNTS,
+	// so RenderingDevice, the attachments and the pipelines agree on the count.
+	return p_format.samples == TEXTURE_SAMPLES_1 ? TEXTURE_SAMPLES_1 : TEXTURE_SAMPLES_4;
+}
+
 RDD::TextureID RenderingDeviceDriverWebGPU::texture_create(const TextureFormat &p_format, const TextureView &p_view) {
 	WGTexture *tex = new WGTexture();
 
