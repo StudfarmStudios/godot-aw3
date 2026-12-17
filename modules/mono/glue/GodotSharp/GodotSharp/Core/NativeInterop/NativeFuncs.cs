@@ -57,12 +57,7 @@ namespace Godot.NativeInterop
         public static partial IntPtr godotsharp_engine_get_singleton(in godot_string p_name);
 
 
-        // Returns int32: the native function returns int32_t, while `Error`'s
-        // underlying type is long. Marshalling it as Error reads 64 bits of a
-        // 32-bit return - harmless by luck on x86-64/arm64, garbage on wasm32,
-        // which made the exception logger itself throw and hid every real
-        // exception behind a secondary failure.
-        internal static partial int godotsharp_stack_info_vector_resize(
+        internal static partial Error godotsharp_stack_info_vector_resize(
             ref DebuggingUtils.godot_stack_info_vector p_stack_info_vector, int p_size);
 
         internal static partial void godotsharp_stack_info_vector_destroy(
