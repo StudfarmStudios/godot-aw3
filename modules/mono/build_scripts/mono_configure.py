@@ -127,7 +127,8 @@ def configure(env, env_mono):
             aot_objects = sorted(glob.glob(os.path.join(aot_dir, "*.dll.o")))
             if not aot_objects:
                 raise RuntimeError("mono_wasm_aot_dir '" + aot_dir + "' has no AOT objects (*.dll.o).")
-            print("Linking " + str(len(aot_objects)) + " AOT-compiled assemblies from '" + aot_dir + "'.")
+            # misc/web-export/wasm.sh and the games' release scripts check for this line.
+            print("Mono: linking %d AOT-compiled assemblies from '%s'." % (len(aot_objects), aot_dir))
             get_runtime_pack_project_includes = aot_dir
             env_thirdparty.Append(CPPDEFINES=["ENABLE_AOT", "DRIVER_GEN"])
             env_mono.Append(CPPDEFINES=["GD_MONO_WASM_AOT"])
