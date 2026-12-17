@@ -2246,31 +2246,46 @@ struct TextureDirectUploadLayout {
 	uint32_t upload_size = 0;
 };
 
+// The unscaled byte size of one block row (width * bytes per pixel * block width).
+// All intermediates are wide, and the result is limited so that
+// get_compressed_image_format_pixels_shifted(), which multiplies by 4 for
+// ASTC 6x6, cannot overflow its 32-bit argument.
+static bool _texture_direct_upload_row_size(uint32_t p_width, uint32_t p_pixel_size, uint32_t p_block_width, uint32_t &r_row_size) {
+	if (p_pixel_size == 0 || p_block_width == 0) {
+		return false;
+	}
+	const uint64_t row_size = (uint64_t)p_width * p_pixel_size * p_block_width;
+	if (row_size > UINT32_MAX / 4) {
+		return false;
+	}
+	r_row_size = (uint32_t)row_size;
+	return true;
+}
+
 // Calculate the CPU buffer layout consumed by texture_initialize_direct_layered.
 // Width and height are already rounded up to the format's block dimensions by
 // get_image_format_required_size(). Keep all intermediates wide so an unusual
 // large format falls back to the existing transfer path instead of overflowing.
-static bool _texture_direct_upload_layout(uint32_t p_width, uint32_t p_height, uint32_t p_pixel_size, uint32_t p_staging_pixel_size, uint32_t p_pixel_rshift, uint32_t p_block_width, uint32_t p_block_height, uint32_t p_row_pitch_step, TextureDirectUploadLayout &r_layout) {
-	if (p_pixel_size == 0 || p_staging_pixel_size == 0 || p_pixel_rshift >= 64 ||
-			p_block_width == 0 || p_block_height == 0 || p_row_pitch_step == 0 || p_height % p_block_height != 0 ||
-			p_width > UINT64_MAX / p_pixel_size || (uint64_t)p_width * p_pixel_size > UINT64_MAX / p_block_width ||
-			p_width > UINT64_MAX / p_staging_pixel_size || (uint64_t)p_width * p_staging_pixel_size > UINT64_MAX / p_block_width) {
+//
+// p_source_row_pitch and p_unaligned_row_pitch are the byte sizes of one block
+// row in the engine and in the GPU format, already scaled for the format by
+// get_compressed_image_format_pixels_shifted().
+static bool _texture_direct_upload_layout(uint32_t p_height, uint64_t p_source_row_pitch, uint64_t p_unaligned_row_pitch, uint32_t p_block_height, uint32_t p_row_pitch_step, TextureDirectUploadLayout &r_layout) {
+	if (p_block_height == 0 || p_row_pitch_step == 0 || p_height % p_block_height != 0) {
 		return false;
 	}
 
-	const uint64_t source_row_pitch = ((uint64_t)p_width * p_pixel_size * p_block_width) >> p_pixel_rshift;
-	const uint64_t unaligned_row_pitch = ((uint64_t)p_width * p_staging_pixel_size * p_block_width) >> p_pixel_rshift;
-	if (source_row_pitch == 0 || unaligned_row_pitch == 0 || source_row_pitch > UINT32_MAX || unaligned_row_pitch > UINT32_MAX) {
+	if (p_source_row_pitch == 0 || p_unaligned_row_pitch == 0 || p_source_row_pitch > UINT32_MAX || p_unaligned_row_pitch > UINT32_MAX) {
 		return false;
 	}
-	const uint64_t row_pitch = ((unaligned_row_pitch + p_row_pitch_step - 1) / p_row_pitch_step) * p_row_pitch_step;
+	const uint64_t row_pitch = ((p_unaligned_row_pitch + p_row_pitch_step - 1) / p_row_pitch_step) * p_row_pitch_step;
 	const uint64_t rows_per_image = p_height / p_block_height;
 	const uint64_t upload_size = row_pitch * rows_per_image;
 	if (row_pitch > UINT32_MAX || rows_per_image > UINT32_MAX || upload_size > INT32_MAX) {
 		return false;
 	}
 
-	r_layout.source_row_pitch = (uint32_t)source_row_pitch;
+	r_layout.source_row_pitch = (uint32_t)p_source_row_pitch;
 	r_layout.row_pitch = (uint32_t)row_pitch;
 	r_layout.rows_per_image = (uint32_t)rows_per_image;
 	r_layout.upload_size = (uint32_t)upload_size;
@@ -2391,7 +2406,11 @@ Error RenderingDevice::_texture_initialize(RID p_texture, uint32_t p_layer, cons
 			upload.logical_width = logical_width;
 			upload.logical_height = logical_height;
 
-			if (depth != 1 || !_texture_direct_upload_layout(aligned_width, aligned_height, pixel_size, staging_pixel_size, pixel_rshift, block_w, block_h, driver->api_trait_get(RDD::API_TRAIT_TEXTURE_DATA_ROW_PITCH_STEP), upload.layout) ||
+			uint32_t source_row_size = 0;
+			uint32_t staging_row_size = 0;
+			if (depth != 1 || !_texture_direct_upload_row_size(aligned_width, pixel_size, block_w, source_row_size) ||
+					!_texture_direct_upload_row_size(aligned_width, staging_pixel_size, block_w, staging_row_size) ||
+					!_texture_direct_upload_layout(aligned_height, get_compressed_image_format_pixels_shifted(texture->format, source_row_size), get_compressed_image_format_pixels_shifted(texture->format, staging_row_size), block_h, driver->api_trait_get(RDD::API_TRAIT_TEXTURE_DATA_ROW_PITCH_STEP), upload.layout) ||
 					(uint64_t)upload.layout.source_row_pitch * upload.layout.rows_per_image != upload.source_size) {
 				layouts_valid = false;
 				break;
