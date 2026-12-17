@@ -1,2 +1,11 @@
 <Project>
+  <!--
+  The .NET WebAssembly SDK used to turn every browser-wasm project into an executable. Since
+  .NET 10 a project that does not ask for one stays a library, and the SDK does not treat a
+  library as a WebAssembly app: it gets neither the AOT compile nor the native build, and those
+  produce the objects and tables the web export template is relinked against.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
 </Project>
