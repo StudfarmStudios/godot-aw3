@@ -36,6 +36,13 @@ def configure(env, env_mono):
             # It's fine if this directory doesn't exist.
             pass
 
+        # GetRuntimePack.csproj imports SdkPackageVersions.props (see Directory.Build.props).
+        # build_assemblies.py writes that file too, but the web template can be built in a
+        # tree where the editor's assemblies never were.
+        from build_scripts.build_assemblies import generate_sdk_package_versions
+
+        generate_sdk_package_versions()
+
         import subprocess
         # The runtime pack has to be built with the same wasm features as the
         # engine, or the two disagree about pthreads at link time. The game's
