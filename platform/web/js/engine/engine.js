@@ -428,6 +428,9 @@ const Engine = (function () {
 				'maxStorageTexturesPerShaderStage',
 				'maxColorAttachments',
 				'maxBindGroups',
+				// The scene shaders use 15 of the default 16 themselves, which leaves a
+				// material shader a single varying of its own.
+				'maxInterStageShaderVariables',
 				// Newer split limits. Dawn enforces these per stage in addition to the
 				// combined ones above, so raising only the combined limit is not enough.
 				'maxStorageBuffersInFragmentStage',
