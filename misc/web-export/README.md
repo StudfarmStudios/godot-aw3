@@ -26,8 +26,13 @@ python3 misc/web-export/pgo-aot.py use --aot-dir "$INPUTS" --output "$OUT/aot-us
 Keep its bitcode, registration tables, and matching exported packs unchanged
 between variants. The helper verifies the complete bitcode/object module set,
 requires a separate empty output directory, and writes compiler options, input
-and output hashes, intrinsic translations, and profile provenance to
-`pgo-build.json`. Stale control-flow profiles are compiler errors.
+and output hashes, intrinsic translations, data layouts, and profile provenance
+to `pgo-build.json`. Stale control-flow profiles are compiler errors.
+
+The AOT compiler gives every module the data layout of its own LLVM, and Clang
+no longer compiles a module whose layout differs from the target's (.NET 10
+bitcode with Emscripten 6 is such a pair). The helper replaces the layout when
+the two disagree only on types the module does not contain, and stops otherwise.
 
 Pass `--cache-dir /path/to/local/aot-cache` to reuse individual modules between
 releases. Entries include the original bitcode, profiling mode and profile hash,

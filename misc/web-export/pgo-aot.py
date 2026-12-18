@@ -14,6 +14,7 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 
@@ -25,8 +26,54 @@ def digest(path):
     return value.hexdigest()
 
 
+LAYOUT_REFUSAL = re.compile(r"error: backend data layout '[^']*' does not match expected target description '[^']*'")
+# What a data layout component decides, and what a module that depends on it has in its IR.
+LAYOUT_RULES = (
+    (re.compile(r"i128:"), re.compile(r"\bi128\b")),
+    (re.compile(r"f128:"), re.compile(r"\bfp128\b")),
+    (re.compile(r"p[1-9][0-9]*:|ni:"), re.compile(r"\baddrspace\(")),
+)
+
+
+def data_layout(ir):
+    match = re.search(r'^target datalayout = "([^"\n]*)"$', ir, re.MULTILINE)
+    if not match:
+        raise RuntimeError("no data layout in the compiler's IR")
+    return match[1]
+
+
+def compiler_data_layout(emcc, target_flags):
+    with tempfile.TemporaryDirectory() as directory:
+        probe = Path(directory) / "probe.c"
+        probe.write_text("int probe;\n")
+        return data_layout(
+            subprocess.check_output([emcc, "-S", "-emit-llvm", *target_flags, str(probe), "-o", "-"], text=True)
+        )
+
+
+def adopt_data_layout(ir, target):
+    # The AOT compiler writes the data layout of the LLVM it was built with. Clang
+    # used to replace it with its own and now refuses a module that differs. The
+    # replacement is made here, and only where it cannot change the module: every
+    # component the two layouts disagree on must be about types the module lacks.
+    current = data_layout(ir)
+    if current == target:
+        return ir, None
+    absent = set()
+    for component in sorted(set(current.split("-")) ^ set(target.split("-"))):
+        uses = [use for kind, use in LAYOUT_RULES if kind.match(component)]
+        if not uses:
+            raise RuntimeError(f"Data layouts '{current}' and '{target}' disagree on '{component}'")
+        if uses[0] not in absent:
+            if uses[0].search(ir):
+                raise RuntimeError(f"Data layouts disagree on '{component}', which the module depends on")
+            absent.add(uses[0])
+    prefix = 'target datalayout = "'
+    return ir.replace(prefix + current + '"', prefix + target + '"', 1), {"from": current, "to": target}
+
+
 def upgrade_intrinsics(ir):
-    # .NET 9's AOT LLVM emits these retired Wasm-specific names. Newer LLVM
+    # The AOT LLVM of .NET 9 and 10 emits these retired Wasm-specific names. Newer LLVM
     # uses the target-independent saturating subtraction intrinsics instead.
     # Arguments/results are the same vectors; no function or method is removed.
     # The disassembler's input-path comment differs between output directories.
@@ -89,7 +136,8 @@ def main():
     for pattern in ("*.c", "*.h", "*.dll.bc"):
         for path in source.glob(pattern):
             shutil.copy2(path, output / path.name)
-    flags = ["-O2", "-fwasm-exceptions", "-pthread", "-msimd128"]
+    target_flags = ["-fwasm-exceptions", "-pthread", "-msimd128"]
+    flags = ["-O2", *target_flags]
     if args.mode == "generate":
         flags += ["-fprofile-generate", "-fprofile-update=atomic"]
     elif args.mode == "use":
@@ -97,6 +145,7 @@ def main():
 
     profile_hash = digest(profile) if profile else None
     compiler = subprocess.check_output([args.emcc, "--version"], text=True).strip()
+    layout = compiler_data_layout(args.emcc, target_flags)
     cache = None
     if args.cache_dir:
         cache_helper = Path(__file__).with_name("pgo-cache.py")
@@ -131,31 +180,37 @@ def main():
         target = output / path.name.replace(".bc", ".o")
         # Disassemble without optimization to check the older runtime's IR.
         # Most modules are compiled from the byte-identical original bitcode.
+        # The IR goes to standard output: a compiler that refuses the module's data
+        # layout says so after printing it, and would take an output file back.
         ir_path = output / (path.name + ".ll")
-        disassemble = subprocess.run(
-            [
-                args.emcc,
-                "-S",
-                "-emit-llvm",
-                "-O0",
-                "-Xclang",
-                "-disable-llvm-passes",
-                "-fwasm-exceptions",
-                "-pthread",
-                "-msimd128",
-                str(output / path.name),
-                "-o",
-                str(ir_path),
-            ],
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-        )
-        if disassemble.returncode:
-            (output / (path.name + ".log")).write_text(disassemble.stdout)
+        with ir_path.open("w") as ir_file:
+            disassemble = subprocess.run(
+                [
+                    args.emcc,
+                    "-S",
+                    "-emit-llvm",
+                    "-O0",
+                    "-Xclang",
+                    "-disable-llvm-passes",
+                    *target_flags,
+                    str(output / path.name),
+                    "-o",
+                    "-",
+                ],
+                text=True,
+                stdout=ir_file,
+                stderr=subprocess.PIPE,
+            )
+        errors = [line for line in disassemble.stderr.splitlines() if "error:" in line]
+        if disassemble.returncode and not (len(errors) == 1 and LAYOUT_REFUSAL.search(errors[0])):
+            (output / (path.name + ".log")).write_text(disassemble.stderr)
             raise RuntimeError(f"{path.name} IR inspection failed; see {path.name}.log")
-        normalized, upgrades = upgrade_intrinsics(ir_path.read_text())
-        if upgrades:
+        try:
+            normalized, upgrades = upgrade_intrinsics(ir_path.read_text())
+            normalized, layout_change = adopt_data_layout(normalized, layout)
+        except RuntimeError as error:
+            raise RuntimeError(f"{path.name}: {error}") from error
+        if upgrades or layout_change:
             ir_path.write_text(normalized)
             compile_input = ir_path
         else:
@@ -163,7 +218,7 @@ def main():
             compile_input = output / path.name
         command = [args.emcc, *flags, "-c", str(compile_input), "-o", str(target)]
         result = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        (output / (path.name + ".log")).write_text(disassemble.stdout + result.stdout)
+        (output / (path.name + ".log")).write_text(disassemble.stderr + result.stdout)
         if result.returncode:
             raise RuntimeError(f"{path.name} failed; see {path.name}.log")
         print(f"{args.mode}: {path.name}", flush=True)
@@ -172,8 +227,13 @@ def main():
             "bitcodeSha256": bitcode_hash,
             "compileInputSha256": digest(compile_input),
             "intrinsicUpgrades": upgrades,
+            "dataLayout": layout_change,
             "objectSha256": digest(target),
         }
+        if layout_change and not upgrades:
+            # Several times the size of the bitcode, and one line away from what
+            # the compiler prints for it. The record holds that line and the hash.
+            ir_path.unlink()
         if cache:
             try:
                 cache.store(record, output)
@@ -195,6 +255,7 @@ def main():
         "source": str(source),
         "compiler": compiler,
         "flags": flags,
+        "dataLayout": layout,
         "profileSha256": profile_hash,
         "modules": records,
     }

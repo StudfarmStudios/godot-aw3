@@ -66,6 +66,15 @@ class CacheBoundaries(unittest.TestCase):
         (entry / "Game.dll.bc.ll").write_text("changed")
         self.assertIsNone(self.cache.restore(self.module, "older-intrinsics", self.restored))
 
+    def test_a_data_layout_change_needs_no_retained_ir(self):
+        layout = {"from": "module layout", "to": "compiler layout"}
+        record = {**self.record, "bitcodeSha256": "other-layout", "compileInputSha256": "rewritten IR"}
+        self.cache.store({**record, "dataLayout": layout}, self.output)
+        self.assertEqual(self.cache.restore(self.module, "other-layout", self.restored)["dataLayout"], layout)
+        self.assertFalse((self.restored / "Game.dll.bc.ll").exists())
+        self.cache.store({**record, "bitcodeSha256": "same-layout", "dataLayout": None}, self.output)
+        self.assertIsNone(self.cache.restore(self.module, "same-layout", self.restored))
+
     def test_pruning_removes_entries_without_touching_other_directories(self):
         writing = self.cache.directory / ".writing-in-progress"
         writing.mkdir()

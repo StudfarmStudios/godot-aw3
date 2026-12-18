@@ -107,8 +107,11 @@ class ModuleCache:
                 or data["record"]["objectSha256"] != data["files"][module.replace(".bc", ".o")]
             ):
                 return None
+            # A module that only took the compiler's data layout was compiled from
+            # IR that is not kept, so its entry has nothing to hold that hash against.
             compile_hash = data["files"].get(module + ".ll", bitcode_hash)
-            if data["record"]["compileInputSha256"] != compile_hash:
+            unkept = data["record"].get("dataLayout") and module + ".ll" not in data["files"]
+            if not unkept and data["record"]["compileInputSha256"] != compile_hash:
                 return None
             for name, contents in payloads.items():
                 (output / name).write_bytes(contents)
