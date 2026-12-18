@@ -1,6 +1,6 @@
 # Godot Engine — Assault Wing 3 fork
 
-Godot **4.7.1** with the things AW3 needs and the official engine does not have:
+Godot **4.8** with the things AW3 needs and the official engine does not have:
 
 - **C# ahead-of-time compiled to WebAssembly.** Godot cannot export C# to the
   web at all; this can, and the gameplay code is compiled rather than
@@ -29,20 +29,22 @@ against its 4.6.2 base again and re-apply.
 
 ## Branch
 
-`aw-web-export` is the only branch and the default. It carries 4.7.1 + the
-static-linked Mono web export + AW3's .NET fixes + the WebGPU backend + the SDL
-port. (The earlier `aw3/web-mono-aot` and `aw3/webgpu` branches were folded
-into it and no longer exist.)
+`aw-web-export-4.8` is the current branch. It carries 4.8 + the static-linked
+Mono web export + AW3's .NET fixes + the WebGPU backend + the SDL port, and
+builds with .NET 10 and Emscripten 6.0.12. `aw-web-export` is the same work on
+4.7.1 (.NET 9, Emscripten 4.0.20), kept for builds that have not moved yet.
+(The earlier `aw3/web-mono-aot` and `aw3/webgpu` branches were folded into it
+and no longer exist.)
 
 ## Adding web support to a C# game
 
-`misc/web-export/wasm.sh` turns a Godot 4.7 C# project into a browser build:
+`misc/web-export/wasm.sh` turns a Godot 4.8 C# project into a browser build:
 gameplay C# AOT-compiled to WebAssembly, threads on, rendering through WebGPU.
 It is non-interactive and idempotent, so a person or an agent can run it end
 to end:
 
 ```sh
-git clone -b aw-web-export https://github.com/StudfarmStudios/godot-aw3 && cd godot-aw3
+git clone -b aw-web-export-4.8 https://github.com/StudfarmStudios/godot-aw3 && cd godot-aw3
 misc/web-export/wasm.sh all   /path/to/game      # the folder with project.godot
 misc/web-export/wasm.sh serve /path/to/game      # http://127.0.0.1:8080/ with COOP/COEP headers
 ```
@@ -51,7 +53,7 @@ misc/web-export/wasm.sh serve /path/to/game      # http://127.0.0.1:8080/ with C
 
 | subcommand | what it does | when to re-run |
 |---|---|---|
-| `toolchain` | installs emsdk 6.0.12 and an arm64/x64 .NET 9 SDK with the `wasm-tools` workload under `~/.godot-aw3` (Homebrew on macOS for scons/glslang/molten-vk; apt hints on Linux) | once per machine |
+| `toolchain` | installs emsdk 6.0.12 and an arm64/x64 .NET 10 SDK with the `wasm-tools` workload under `~/.godot-aw3` (Homebrew on macOS for scons/glslang/molten-vk; apt hints on Linux) | once per machine |
 | `engine` | builds this fork's editor, regenerates the C# glue and pushes the fork's `GodotSharp` NuGet packages to `bin/GodotSharp/Tools/nupkgs`, and builds the bootstrap web template | when the fork moves (it notices `modules/mono` commits newer than the assemblies) |
 | `prepare <game>` | writes `nuget.config` (source mapping so `Godot.*` comes from the fork, not nuget.org), a generated `godot-aw3-web.props` plus one `<Import>` line in the csproj, an entry-point stub, a `.sln` if none exists, `renderer/rendering_method.web` in `project.godot`, and a `Web` export preset pointing at the template | once per game, or to change `AOT_MODE` |
 | `export <game>` | pass 1 exports (the publish AOT-compiles the C# and leaves `.o` files), pass 2 relinks the template against them, then copies `godot.wasm`/`godot.js` over the export | after every C# change |
