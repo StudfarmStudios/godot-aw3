@@ -841,17 +841,29 @@ Error BetsyCompressor::_compress(BetsyFormat p_format, Image *r_img) {
 	return OK;
 }
 
-void ensure_betsy_exists() {
-	betsy_mutex.lock();
+// Whether there is a compressor to give the image to.
+//
+// Without a rendering device (a headless editor, for one) the compressor could only refuse
+// every image, yet its pump task would still need a worker thread to start on. An import
+// that compresses a texture on every free worker thread at once leaves none: one of them
+// waits here for the pump task to start, the others wait for the mutex, and the import
+// never ends. So no compressor is made unless a device can be.
+bool ensure_betsy_exists() {
+	MutexLock lock(betsy_mutex);
 	if (betsy == nullptr) {
+		if (!DisplayServer::can_create_rendering_device()) {
+			return false;
+		}
 		betsy = memnew(BetsyCompressor);
 		betsy->init();
 	}
-	betsy_mutex.unlock();
+	return true;
 }
 
 Error _betsy_compress_bptc(Image *r_img, Image::UsedChannels p_channels, Image::BPTCFormat p_bptc_format) {
-	ensure_betsy_exists();
+	if (!ensure_betsy_exists()) {
+		return ERR_UNAVAILABLE;
+	}
 	Image::Format format = r_img->get_format();
 	Error result = ERR_UNAVAILABLE;
 
@@ -871,7 +883,9 @@ Error _betsy_compress_bptc(Image *r_img, Image::UsedChannels p_channels, Image::
 }
 
 Error _betsy_compress_s3tc(Image *r_img, Image::UsedChannels p_channels) {
-	ensure_betsy_exists();
+	if (!ensure_betsy_exists()) {
+		return ERR_UNAVAILABLE;
+	}
 	Error result = ERR_UNAVAILABLE;
 
 	switch (p_channels) {
