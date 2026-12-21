@@ -40,8 +40,9 @@ globalThis['runImport'] = function(device) {
   return { 'handle': handle, 'queue': objects[1], 'device': objects[2] };
 };
 `);
+		// The port's webgpu-externs.js is left out, as Emscripten leaves it out:
+		// Closure declares WebGPU itself, and the two sets of declarations collide.
 		execFileSync(process.execPath, [compiler, '--compilation_level', 'ADVANCED_OPTIMIZATIONS',
-			'--externs', join(dirname(libraryPath), 'webgpu-externs.js'),
 			'--js', input, '--js_output_file', output], { timeout: 60_000, stdio: 'pipe' });
 		const context = vm.createContext({});
 		vm.runInContext(await readFile(output, 'utf8'), context);
