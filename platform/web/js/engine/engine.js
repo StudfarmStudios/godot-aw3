@@ -354,9 +354,9 @@ const Engine = (function () {
 	 * This is called automatically by :js:meth:`startGame <Engine.prototype.startGame>`
 	 * when ``renderingDriver`` is ``'webgpu'``.
 	 *
-	 * @param {Object=} adapterOptions Optional ``GPURequestAdapterOptions``.
-	 * @param {Object=} deviceDescriptor Optional ``GPUDeviceDescriptor``.
-	 * @returns {Promise<GPUDevice>} A promise resolving to the GPU device.
+	 * @param {!GPURequestAdapterOptions=} adapterOptions Optional ``GPURequestAdapterOptions``.
+	 * @param {!GPUDeviceDescriptor=} deviceDescriptor Optional ``GPUDeviceDescriptor``.
+	 * @returns {!Promise<!GPUDevice>} A promise resolving to the GPU device.
 	 *
 	 * @function Engine.requestWebGPUDevice
 	 */
@@ -375,9 +375,9 @@ const Engine = (function () {
 					'WebGPU adapter not found. Your GPU may not support WebGPU.'
 				));
 			}
-			const desc = deviceDescriptor || {
+			const desc = /** @type {!GPUDeviceDescriptor} */ (deviceDescriptor || {
 				requiredFeatures: [],
-			};
+			});
 			// Request timestamp-query if available.
 			if (adapter.features.has('timestamp-query')) {
 				desc.requiredFeatures = (desc.requiredFeatures || []).concat(['timestamp-query']);
@@ -455,7 +455,8 @@ const Engine = (function () {
 					// Include the full error message — `event.error` alone only
 					// serializes to the constructor name ("GPUValidationError"),
 					// hiding the detail. `.message` contains the Dawn error text.
-					const err = event.error;
+					const gpuEvent = /** @type {!GPUUncapturedErrorEvent} */ (event);
+					const err = gpuEvent.error;
 					const kind = (err && err.constructor && err.constructor.name) || 'UnknownError';
 					const msg = (err && err.message) ? err.message : String(err);
 					console.error(`[Godot] WebGPU uncaptured error: ${kind}: ${msg}`);
