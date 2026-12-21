@@ -144,6 +144,7 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 *
 		 * ``'opengl3'`` (or empty) uses WebGL 2.0.
 		 *
+		 * @export
 		 * @memberof EngineConfig
 		 * @default
 		 * @type {string}
@@ -155,6 +156,7 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 * If not provided and ``renderingDriver`` is ``'webgpu'``, one will be
 		 * requested automatically.
 		 *
+		 * @export
 		 * @memberof EngineConfig
 		 * @default
 		 * @type {?GPUDevice}
