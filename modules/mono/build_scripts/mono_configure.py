@@ -44,19 +44,21 @@ def configure(env, env_mono):
         generate_sdk_package_versions()
 
         import subprocess
+
         # The runtime pack has to be built with the same wasm features as the
         # engine, or the two disagree about pthreads at link time. The game's
         # own publish must match as well (WasmEnableThreads in its .csproj).
-        exit_code = subprocess.call(
-            [
-                "dotnet", "publish",
-                get_runtime_pack_project_path,
-                "-r", "browser-wasm",
-                "--self-contained",
-                "-c", "Release",
-                "-p:WasmEnableThreads=" + ("true" if env["threads"] else "false"),
-            ]
-        )
+        exit_code = subprocess.call([
+            "dotnet",
+            "publish",
+            get_runtime_pack_project_path,
+            "-r",
+            "browser-wasm",
+            "--self-contained",
+            "-c",
+            "Release",
+            "-p:WasmEnableThreads=" + ("true" if env["threads"] else "false"),
+        ])
         if exit_code != 0:
             raise RuntimeError("Couldn't retrieve Mono runtime pack for '" + rid + "'.")
 
@@ -122,13 +124,15 @@ def configure(env, env_mono):
             aot_dir = os.path.abspath(os.path.expanduser(aot_dir))
             if not os.path.isfile(os.path.join(aot_dir, "driver-gen.c")):
                 raise RuntimeError(
-                    "mono_wasm_aot_dir '" + aot_dir + "' has no driver-gen.c. Publish the game with RunAOTCompilation=true first."
+                    "mono_wasm_aot_dir '"
+                    + aot_dir
+                    + "' has no driver-gen.c. Publish the game with RunAOTCompilation=true first."
                 )
             aot_objects = sorted(glob.glob(os.path.join(aot_dir, "*.dll.o")))
             if not aot_objects:
                 raise RuntimeError("mono_wasm_aot_dir '" + aot_dir + "' has no AOT objects (*.dll.o).")
             # misc/web-export/wasm.sh and the games' release scripts check for this line.
-            print("Mono: linking %d AOT-compiled assemblies from '%s'." % (len(aot_objects), aot_dir))
+            print(f"Mono: linking {len(aot_objects)} AOT-compiled assemblies from '{aot_dir}'.")
             get_runtime_pack_project_includes = aot_dir
             env_thirdparty.Append(CPPDEFINES=["ENABLE_AOT", "DRIVER_GEN"])
             env_mono.Append(CPPDEFINES=["GD_MONO_WASM_AOT"])
@@ -145,6 +149,12 @@ def configure(env, env_mono):
             os.path.join(mono_runtime_path, "src", "pinvoke.c"),
         ]
 
+        # The .NET 10 packs give System.Threading.Lock the same owner ID on
+        # every thread; this links a per-thread one (see the source file).
+        if env["threads"]:
+            wasm_sources.append(os.path.join(this_script_dir, "wasm_thread_id.c"))
+            env.Append(LINKFLAGS=["-Wl,--wrap=SystemNative_TryGetUInt32OSThreadId"])
+
         env_thirdparty.add_source_files(env.modules_sources, wasm_sources)
 
         env.AddJSLibraries([os.path.join(mono_runtime_path, "src", "es6", "dotnet.es6.lib.js")])
@@ -153,6 +163,8 @@ def configure(env, env_mono):
 """
 Get the .NET runtime identifier for the given Godot platform and architecture names.
 """
+
+
 def get_rid(platform: str, arch: str):
     # Web runtime identifier is always browser-wasm.
     if platform == "web":
@@ -179,6 +191,8 @@ def get_rid(platform: str, arch: str):
 Link mono components statically (use the stubs to load them dynamically at runtime).
 See: https://github.com/dotnet/runtime/blob/main/docs/design/mono/components.md
 """
+
+
 def add_mono_component(env, name: str, mono_runtime_path: str, is_stub: bool = False):
     stub_suffix = "-stub" if is_stub else ""
     component_filename = "libmono-component-" + name + stub_suffix + "-static.a"
@@ -188,8 +202,10 @@ def add_mono_component(env, name: str, mono_runtime_path: str, is_stub: bool = F
 """
 Link mono library archive (.a) statically.
 """
+
+
 def add_mono_library(env, filename: str, mono_runtime_path: str):
-    assert(filename.endswith(".a"))
+    assert filename.endswith(".a")
     env.Append(
         LINKFLAGS=[
             "-Wl,-whole-archive",
