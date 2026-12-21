@@ -329,7 +329,7 @@ EOF
     <WasmEnableThreads>true</WasmEnableThreads>
     <WasmEnableExceptionHandling>true</WasmEnableExceptionHandling>
     <WasmEnableSIMD>true</WasmEnableSIMD>
-    <!-- Godot publishes as "ExportRelease", which the SDK does not recognise as
+    <!-- Godot publishes as "ExportRelease", which the SDK does not recognize as
          Release, so without this every AOT-compiled method is built at -Oz. -->
     <WasmBitcodeCompileOptimizationFlag>-O2</WasmBitcodeCompileOptimizationFlag>
     <!-- The publish links a dotnet.native.wasm this project never ships; it
