@@ -115,3 +115,60 @@ test('a missing adapter remains an explicit rejection', async () => {
 	const { engine } = loadWrapper({ requestAdapter: async () => null });
 	await assert.rejects(engine.requestWebGPUDevice(), /WebGPU adapter not found/);
 });
+
+// The exported page hands its configuration to the wrapper under the names the
+// exporter writes. Starts a game with such a configuration and resolves with what
+// the wrapper hands to the Emscripten module factory. These cases are for a
+// wrapper built without the application Worker, where the page requests the device.
+function startGame(pageConfig, gpu) {
+	return new Promise((resolve, reject) => {
+		const context = vm.createContext({
+			ArrayBuffer,
+			Headers,
+			Promise,
+			ReadableStream,
+			Response,
+			Uint8Array,
+			setTimeout,
+			console: { error() {}, log() {} },
+			window: {},
+			navigator: { gpu },
+			requestAnimationFrame() {},
+			fetch: async () => new Response(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]), {
+				headers: { 'content-type': 'application/wasm' },
+			}),
+			Godot(moduleConfig) {
+				resolve(moduleConfig);
+				return new Promise(() => {});
+			},
+		});
+		vm.runInContext(source, context);
+		new context.window.Engine(pageConfig).startGame().catch(reject);
+	});
+}
+
+test('a page that names the WebGPU driver gets a device requested and handed to the module', async () => {
+	const fixture = makeGPU();
+	const moduleConfig = await startGame({ executable: 'game', renderingDriver: 'webgpu' }, fixture.gpu);
+	assert.ok(fixture.calls.options, 'the wrapper did not ask the browser for an adapter');
+	assert.strictEqual(moduleConfig.preinitializedWebGPUDevice, fixture.device);
+});
+
+test('a device supplied by the page is handed to the module without requesting another', async () => {
+	const fixture = makeGPU();
+	const pageDevice = { label: 'device from the page' };
+	const moduleConfig = await startGame({
+		executable: 'game',
+		renderingDriver: 'webgpu',
+		preinitializedWebGPUDevice: pageDevice,
+	}, fixture.gpu);
+	assert.equal(fixture.calls.options, undefined);
+	assert.strictEqual(moduleConfig.preinitializedWebGPUDevice, pageDevice);
+});
+
+test('a page that names another driver gets no WebGPU device', async () => {
+	const fixture = makeGPU();
+	const moduleConfig = await startGame({ executable: 'game', renderingDriver: 'opengl3' }, fixture.gpu);
+	assert.equal(fixture.calls.options, undefined);
+	assert.equal('preinitializedWebGPUDevice' in moduleConfig, false);
+});

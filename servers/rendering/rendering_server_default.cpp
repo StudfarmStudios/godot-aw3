@@ -345,10 +345,12 @@ void RenderingServerDefault::finish() {
 		}
 		server_thread = Thread::MAIN_ID;
 		DisplayServer::get_singleton()->gl_window_make_current(DisplayServerEnums::MAIN_WINDOW_ID);
+#ifdef RD_ENABLED
 		if (RenderingDevice *rd = RenderingDevice::get_singleton()) {
 			// DisplayServer later destroys the main RD on this caller thread.
 			rd->make_current();
 		}
+#endif // RD_ENABLED
 	} else {
 		_finish();
 	}
@@ -378,12 +380,17 @@ uint64_t RenderingServerDefault::get_rendering_info(RSE::RenderingInfo p_info) {
 }
 
 uint32_t RenderingServerDefault::get_pending_pipeline_compilation_count() const {
+#ifdef RD_ENABLED
 	uint32_t pending = PipelineCompileQueueRD::pending_count();
 	RenderingDevice *rendering_device = RenderingDevice::get_singleton();
 	if (rendering_device != nullptr) {
 		pending += rendering_device->pipeline_get_pending_async_creation_count();
 	}
 	return pending;
+#else
+	// Both queues belong to the rendering device; a build without one has no such work.
+	return 0;
+#endif // RD_ENABLED
 }
 
 RenderingDeviceEnums::DeviceType RenderingServerDefault::get_video_adapter_type() const {
