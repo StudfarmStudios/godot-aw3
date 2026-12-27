@@ -29,12 +29,12 @@ against its 4.6.2 base again and re-apply.
 
 ## Branch
 
-`aw-web-export-4.8` is the current branch. It carries 4.8 + the static-linked
-Mono web export + AW3's .NET fixes + the WebGPU backend + the SDL port, and
-builds with .NET 10 and Emscripten 6.0.12. `aw-web-export` is the same work on
-4.7.1 (.NET 9, Emscripten 4.0.20), kept for builds that have not moved yet.
-(The earlier `aw3/web-mono-aot` and `aw3/webgpu` branches were folded into it
-and no longer exist.)
+`aw-web-export-4.8` is the default branch, and the one AW3 builds from. It
+carries 4.8 + the static-linked Mono web export + AW3's .NET fixes + the WebGPU
+backend + the SDL port, and builds with .NET 10 and Emscripten 6.0.12.
+`aw-web-export` is the previous line: the same work on 4.7.1 (.NET 9,
+Emscripten 4.0.20), kept as the way back. (The earlier `aw3/web-mono-aot` and
+`aw3/webgpu` branches were folded into `aw-web-export` and no longer exist.)
 
 ## Adding web support to a C# game
 

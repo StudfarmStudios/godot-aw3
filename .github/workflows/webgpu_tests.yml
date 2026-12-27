@@ -9,7 +9,7 @@ on:
         required: false
         default: ''
   push:
-    branches: [aw-web-export]
+    branches: [aw-web-export, aw-web-export-4.8]
     paths:
       - '.github/workflows/webgpu_tests.yml'
       - 'drivers/webgpu/**'
