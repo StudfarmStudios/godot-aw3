@@ -5,6 +5,11 @@ Shane-Gadsby/godotwebgpu. Keep the engine on **Godot 4.7.1**; upgrading to 4.8 i
 explicitly deferred until a stable release. This file tracks the full scope,
 including unfinished work, across implementation batches.
 
+> **2026-12-27:** Godot 4.8 is stable and this work has been carried forward to
+> `aw-web-export-4.8`, now the fork's default branch. Do new work there. The
+> 4.7.1 instruction above and the "on 4.7" notes below record where each item
+> was first done.
+
 Performance is an acceptance criterion: keep existing performance or improve it,
 allowing measured small costs for meaningful fidelity improvements. Avoid
 unnecessary texture copies, pass restarts, eager work, and hot-loop overhead.

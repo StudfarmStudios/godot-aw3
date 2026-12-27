@@ -1,6 +1,6 @@
 # WebGPU Shader Coverage Test Project
 
-A Godot 4.7 scene exercising a broad set of RenderingDevice features through the
+A Godot 4.8 scene exercising a broad set of RenderingDevice features through the
 SPIR-V → WGSL pipeline. This is a smoke test, not proof of every shader variant
 or feature's visual correctness. Feature availability, resources and deferred
 compilation affect the work actually submitted; separate shader corpora and
